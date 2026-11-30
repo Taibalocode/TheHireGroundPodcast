@@ -163,13 +163,21 @@ const fetchAllVideos = async () => {
     for (const doc of data.documents || []) {
       const f = doc.fields || {};
       const str = (k) => f[k]?.stringValue ?? '';
+      const list = (k) => (f[k]?.arrayValue?.values || []).map(x => x.stringValue).filter(Boolean);
       videos.push({
         id: doc.name.split('/').pop(),
         title: str('title'),
         headline: str('headline'),
         fullDescription: str('fullDescription'),
+        transcript: str('transcript'),
+        guestName: str('guestName'),
         youtubeId: str('youtubeId'),
+        spotifyUrl: str('spotifyUrl'),
+        isShort: str('isShort'),
         publishedAt: str('publishedAt'),
+        createdAt: f.createdAt?.integerValue ?? f.createdAt?.stringValue ?? f.createdAt?.doubleValue ?? '',
+        topics: list('topics'),
+        guestProfiles: list('guestProfiles'),
         updateTime: doc.updateTime,
       });
     }
@@ -180,9 +188,30 @@ const fetchAllVideos = async () => {
 
 const isoDate = (s) => { const d = new Date(s); return isNaN(d) ? null : d.toISOString(); };
 
+// Shared, short-lived cache of all episodes (used by the sitemap and server-rendered pages).
+// If Firestore is briefly unreachable, the last good copy keeps being served.
+const VIDEOS_CACHE_MS = 5 * 60_000;
+let videosCache = { at: 0, videos: null, pending: null };
+const getVideos = async () => {
+  if (videosCache.videos && Date.now() - videosCache.at < VIDEOS_CACHE_MS) return videosCache.videos;
+  if (!videosCache.pending) {
+    videosCache.pending = fetchAllVideos()
+      .then(videos => {
+        videosCache = { at: Date.now(), videos: videos.filter(v => v.id && v.title), pending: null };
+        return videosCache.videos;
+      })
+      .catch(err => {
+        videosCache.pending = null;
+        if (videosCache.videos) { console.error('Using cached episodes:', err?.message || err); return videosCache.videos; }
+        throw err;
+      });
+  }
+  return videosCache.pending;
+};
+
 const buildSitemap = async () => {
   const site = `https://${CANONICAL_HOST}`;
-  const videos = (await fetchAllVideos()).filter(v => v.id && v.title);
+  const videos = await getVideos();
   const latest = videos.map(v => v.updateTime).filter(Boolean).sort().pop();
   const urls = [`  <url>\n    <loc>${site}/</loc>${latest ? `\n    <lastmod>${latest}</lastmod>` : ''}\n  </url>`];
   for (const v of videos) {
@@ -222,6 +251,189 @@ const handleSitemap = async (req, res) => {
   res.end(req.method === 'HEAD' ? undefined : xml);
 };
 
+// --- Server-rendered HTML for search engines ---
+// The site is a React app, but Google should not have to run JavaScript to see a page.
+// For "/" and "/episodes/<slug>-<id8>" the server fills index.html with the real
+// title, description, canonical URL, link previews, structured data and readable
+// content. React then replaces #root with the interactive app as usual.
+const SITE_NAME = 'The Hire Ground Podcast';
+const SERIES_NAME = 'The Hire Ground Podcast with Tom Castriota';
+
+const htmlEscape = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// JSON-LD inside <script>: escape "<" so text can never close the script tag
+const jsonLd = (obj) => `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`;
+const plain = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+const clip = (s, n) => { const t = plain(s); return t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : t; };
+const paragraphs = (text) => String(text || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => `<p>${htmlEscape(l)}</p>`).join('\n');
+// Old entries hold placeholders like "Not Available" instead of a transcript
+const realTranscript = (t) => (String(t || '').trim().length > 20 ? String(t).trim() : '');
+
+const episodeDate = (v) => isoDate(v.publishedAt) || (v.createdAt ? isoDate(Number(v.createdAt)) : null) || v.updateTime || null;
+const displayDate = (iso) => iso ? new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }) : '';
+const thumb = (ytId) => `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+
+// Replace (or add) head tags in the index.html template
+const setHead = (html, { title, description, url, image, type, extra = '', robots }) => {
+  const meta = (attr, key, value) => {
+    const re = new RegExp(`<meta ${attr}="${key}" content="[^"]*"\\s*/?>`);
+    const tag = `<meta ${attr}="${key}" content="${htmlEscape(value)}" />`;
+    html = re.test(html) ? html.replace(re, tag) : html.replace('</head>', `    ${tag}\n  </head>`);
+  };
+  html = html.replace(/<title>[^<]*<\/title>/, `<title>${htmlEscape(title)}</title>`);
+  html = html.replace(/<link rel="canonical" href="[^"]*"\s*\/?>/, `<link rel="canonical" href="${htmlEscape(url)}" />`);
+  meta('name', 'description', description);
+  meta('property', 'og:type', type);
+  meta('property', 'og:title', title);
+  meta('property', 'og:description', description);
+  meta('property', 'og:url', url);
+  meta('name', 'twitter:title', title);
+  meta('name', 'twitter:description', description);
+  if (image) {
+    meta('property', 'og:image', image);
+    meta('name', 'twitter:image', image);
+    meta('name', 'twitter:card', 'summary_large_image');
+  }
+  if (robots) meta('name', 'robots', robots);
+  if (extra) html = html.replace('</head>', `    ${extra}\n  </head>`);
+  return html;
+};
+
+const setRoot = (html, inner) => html.replace(/<div id="root">\s*<\/div>/, `<div id="root">\n${inner}\n</div>`);
+
+const episodeListItem = (v) => {
+  const date = displayDate(episodeDate(v));
+  const meta = [v.isShort === 'Y' ? 'Short' : 'Episode', v.guestName, date].filter(Boolean).join(' · ');
+  return `<li class="py-2"><a class="font-semibold text-blue-700 hover:underline" href="${htmlEscape(episodePath(v))}">${htmlEscape(v.title)}</a><div class="text-sm text-gray-500">${htmlEscape(meta)}</div></li>`;
+};
+
+const byNewest = (a, b) => String(episodeDate(b) || '').localeCompare(String(episodeDate(a) || ''));
+
+const renderHome = (template, videos) => {
+  const site = `https://${CANONICAL_HOST}`;
+  const sorted = [...videos].sort(byNewest);
+  const full = sorted.filter(v => v.isShort !== 'Y');
+  const shorts = sorted.filter(v => v.isShort === 'Y');
+  const body = `<main class="max-w-4xl mx-auto p-6">
+<h1 class="text-3xl font-bold mb-3">${htmlEscape(SERIES_NAME)}</h1>
+<p class="text-gray-700 mb-6">Hiring managers and tech leaders from PayPal, Goldman Sachs, Accenture and Google reveal what really gets you hired, promoted and respected in tech, data and fintech careers. Browse every episode and Short below.</p>
+<h2 class="text-xl font-bold mt-6 mb-2">Full episodes (${full.length})</h2>
+<ul>${full.map(episodeListItem).join('\n')}</ul>
+<h2 class="text-xl font-bold mt-6 mb-2">Shorts (${shorts.length})</h2>
+<ul>${shorts.map(episodeListItem).join('\n')}</ul>
+</main>`;
+  const list = jsonLd({
+    '@context': 'https://schema.org', '@type': 'ItemList', name: `${SITE_NAME} episodes`,
+    itemListElement: sorted.map((v, i) => ({ '@type': 'ListItem', position: i + 1, url: site + episodePath(v), name: v.title })),
+  });
+  // Title/description already set in index.html; only add the episode list
+  return setRoot(template.replace('</head>', `    ${list}\n  </head>`), body);
+};
+
+// 2-4 related episodes: most shared topics/profiles, then newest
+const relatedTo = (video, videos) => {
+  const tags = new Set([...(video.topics || []), ...(video.guestProfiles || [])]);
+  return videos
+    .filter(v => v.id !== video.id)
+    .map(v => ({ v, score: [...(v.topics || []), ...(v.guestProfiles || [])].filter(t => tags.has(t)).length + (v.guestName && v.guestName === video.guestName ? 3 : 0) }))
+    .sort((a, b) => b.score - a.score || byNewest(a.v, b.v))
+    .slice(0, 4)
+    .map(x => x.v);
+};
+
+const renderEpisode = (template, video, videos) => {
+  const site = `https://${CANONICAL_HOST}`;
+  const url = site + episodePath(video);
+  const ytId = cleanYouTubeId(video.youtubeId);
+  const hasYt = /^[A-Za-z0-9_-]{11}$/.test(ytId);
+  const date = episodeDate(video);
+  const description = clip(video.headline || video.fullDescription || video.title, 155);
+  const transcript = realTranscript(video.transcript);
+  const kind = video.isShort === 'Y' ? 'Short' : 'Episode';
+  const watchUrl = hasYt ? `https://www.youtube.com/watch?v=${ytId}` : '';
+
+  const videoObject = hasYt ? {
+    '@type': 'VideoObject',
+    name: video.title,
+    description: clip(video.fullDescription || video.headline || video.title, 2000),
+    thumbnailUrl: [thumb(ytId)],
+    uploadDate: date || undefined,
+    embedUrl: `https://www.youtube.com/embed/${ytId}`,
+    url: watchUrl,
+  } : undefined;
+  const ld = jsonLd({
+    '@context': 'https://schema.org',
+    '@type': 'PodcastEpisode',
+    '@id': `${url}#episode`,
+    url,
+    name: video.title,
+    description: clip(video.fullDescription || video.headline || video.title, 2000),
+    datePublished: date || undefined,
+    partOfSeries: { '@type': 'PodcastSeries', name: SERIES_NAME, url: `${site}/` },
+    ...(video.guestName ? { actor: { '@type': 'Person', name: video.guestName } } : {}),
+    ...(videoObject ? { associatedMedia: videoObject } : {}),
+    ...(transcript ? { transcript: clip(transcript, 5000) } : {}),
+  });
+
+  const links = [
+    watchUrl && `<a class="text-red-700 hover:underline" href="${htmlEscape(watchUrl)}">Watch on YouTube</a>`,
+    video.spotifyUrl && `<a class="text-green-700 hover:underline" href="${htmlEscape(video.spotifyUrl)}">Listen on Spotify</a>`,
+  ].filter(Boolean).join(' · ');
+
+  const body = `<main class="max-w-4xl mx-auto p-6">
+<nav class="mb-4"><a class="text-sm text-gray-500 hover:underline" href="/">← All episodes</a></nav>
+<article>
+${hasYt ? `<img src="${thumb(ytId)}" alt="${htmlEscape(video.title)}" width="480" height="360" class="w-full max-w-2xl rounded-xl mb-4" />` : ''}
+${video.guestName ? `<p class="text-xs font-bold text-blue-600 uppercase tracking-wide">Guest: ${htmlEscape(video.guestName)}</p>` : ''}
+<h1 class="text-3xl font-bold leading-tight my-2">${htmlEscape(video.title)}</h1>
+<p class="text-sm text-gray-500 mb-4">${htmlEscape([kind, displayDate(date)].filter(Boolean).join(' · '))}${links ? ` · ${links}` : ''}</p>
+${video.headline ? `<p class="text-lg text-gray-700 mb-6">${htmlEscape(video.headline)}</p>` : ''}
+${video.fullDescription ? `<section class="mb-6"><h2 class="text-sm font-bold uppercase tracking-wide mb-2">About this episode</h2>\n${paragraphs(video.fullDescription)}\n</section>` : ''}
+${transcript ? `<section class="mb-6"><h2 class="text-sm font-bold uppercase tracking-wide mb-2">Transcript</h2>\n${paragraphs(transcript)}\n</section>` : ''}
+</article>
+<section class="mt-8"><h2 class="text-sm font-bold uppercase tracking-wide mb-2">More from ${htmlEscape(SITE_NAME)}</h2>
+<ul>${relatedTo(video, videos).map(episodeListItem).join('\n')}</ul>
+</section>
+</main>`;
+
+  return setRoot(setHead(template, {
+    title: `${video.title} | ${SITE_NAME}`,
+    description,
+    url,
+    image: hasYt ? thumb(ytId) : '',
+    type: 'video.other',
+    extra: ld,
+  }), body);
+};
+
+const renderNotFound = (template) => setRoot(setHead(template, {
+  title: `Page not found | ${SITE_NAME}`,
+  description: 'This page does not exist. Browse all episodes of The Hire Ground Podcast.',
+  url: `https://${CANONICAL_HOST}/`,
+  type: 'website',
+  robots: 'noindex',
+}), `<main class="max-w-4xl mx-auto p-6"><h1 class="text-2xl font-bold mb-2">Page not found</h1><p><a class="text-blue-700 hover:underline" href="/">Browse all episodes</a></p></main>`);
+
+// Decide what HTML (and status) a page request gets
+const renderPage = async (urlPath, template) => {
+  if (urlPath === '/' || urlPath === '/index.html') {
+    try { return { status: 200, html: renderHome(template, await getVideos()) }; }
+    catch (err) { console.error('Home render failed', err?.message || err); return { status: 200, html: template }; }
+  }
+  const m = urlPath.match(/^\/episodes\/(?:.*-)?([0-9a-z]{8})\/?$/i);
+  if (m) {
+    let videos;
+    try { videos = await getVideos(); }
+    catch (err) { console.error('Episode render failed', err?.message || err); return { status: 200, html: template }; }
+    const video = videos.find(v => v.id.toLowerCase().startsWith(m[1].toLowerCase()));
+    if (!video) return { status: 404, html: renderNotFound(template) };
+    const canonicalPath = episodePath(video);
+    if (urlPath !== canonicalPath) return { status: 301, location: canonicalPath }; // old/edited slug
+    return { status: 200, html: renderEpisode(template, video, videos) };
+  }
+  // Anything else isn't a real page: real 404 (the app still loads for visitors)
+  return { status: 404, html: renderNotFound(template) };
+};
+
 const serveStatic = (req, res) => {
   let urlPath;
   try { urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname); }
@@ -238,23 +450,25 @@ const serveStatic = (req, res) => {
       file = path.join(DIST, 'index.html'); // SPA fallback for page routes
     }
 
-    fs.readFile(file, (readErr, buf) => {
+    fs.readFile(file, async (readErr, buf) => {
       if (readErr) { res.writeHead(404); return res.end('Not found'); }
       const ext = path.extname(file).toLowerCase();
       const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
       // Hashed build assets can be cached forever; index.html must always be fresh
       headers['Cache-Control'] = urlPath.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
-      // Episode pages: point the canonical/og:url at the episode itself (not the homepage)
-      // in the HTML Google first receives, before any JavaScript runs
+      let status = 200;
       let body = buf;
-      const episodeMatch = urlPath.match(/^\/episodes\/([a-z0-9-]+)\/?$/i);
-      if (ext === '.html' && episodeMatch) {
-        const pageUrl = `https://${CANONICAL_HOST}/episodes/${episodeMatch[1]}`;
-        body = Buffer.from(buf.toString('utf8')
-          .replace(/(<link rel="canonical" href=")[^"]*(")/, `$1${pageUrl}$2`)
-          .replace(/(<meta property="og:url" content=")[^"]*(")/, `$1${pageUrl}$2`));
+      // Pages (index.html): fill in real content for search engines
+      if (file === path.join(DIST, 'index.html')) {
+        const page = await renderPage(urlPath, buf.toString('utf8'));
+        if (page.location) {
+          res.writeHead(page.status, { Location: page.location, 'Cache-Control': 'no-cache' });
+          return res.end();
+        }
+        status = page.status;
+        body = Buffer.from(page.html);
       }
-      res.writeHead(200, headers);
+      res.writeHead(status, headers);
       res.end(req.method === 'HEAD' ? undefined : body);
     });
   });
