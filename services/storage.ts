@@ -26,9 +26,11 @@ export const videoStorage = {
 
   // 2. Bulk import — uses REST API writes to avoid SDK transport hang
   bulkAdd: async (videos: VideoEntry[]): Promise<VideoEntry[]> => {
+    // Add-only: anything already on the site (same id or same YouTube video) is skipped
     const currentVideos = await videoStorage.getAll();
     const existingYoutubeIds = new Set(currentVideos.map(v => v.youtubeId));
-    const newVideos = videos.filter(v => !existingYoutubeIds.has(v.youtubeId));
+    const existingIds = new Set(currentVideos.map(v => v.id));
+    const newVideos = videos.filter(v => !existingYoutubeIds.has(v.youtubeId) && !existingIds.has(v.id));
 
     console.log(`Staging ${newVideos.length} new videos via REST API...`);
     for (const video of newVideos) {
@@ -37,6 +39,23 @@ export const videoStorage = {
     }
     console.log("Bulk import complete.");
     return await videoStorage.getAll();
+  },
+
+  // 2b. Restore from a backup: overwrite each episode with the backup version
+  // (full replace, same id), and add any that are missing. Episodes not in the
+  // backup are left untouched. Returns how many saved/failed.
+  restore: async (videos: VideoEntry[]): Promise<{ saved: number; failed: number; videos: VideoEntry[] }> => {
+    let saved = 0, failed = 0;
+    for (const video of videos) {
+      try {
+        await restSet(COLLECTION_NAME, video.id, { ...video });
+        saved++;
+      } catch (error) {
+        console.error('Restore failed for', video.id, error);
+        failed++;
+      }
+    }
+    return { saved, failed, videos: await videoStorage.getAll() };
   },
 
   // 3. App.tsx expects this on initial load

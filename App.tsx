@@ -17,6 +17,7 @@ import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { TagManager } from './components/TagManager';
 import { CareerPathQuiz } from './components/CareerPathQuiz';
 import { EpisodePage } from './components/EpisodePage';
+import { videosToCsv, videosFromCsv, videosFromJson, videosFromFile } from './utils/backup';
 import { episodeIdFromPath, episodePath, findEpisodeByIdPrefix, hasEpisodePage } from './utils/episodes';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from './services/firebase';
@@ -60,6 +61,7 @@ const App: React.FC = () => {
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc'); // 'desc' is Latest First
   const jsonUploadRef = React.useRef<HTMLInputElement>(null);
   const csvUploadRef = React.useRef<HTMLInputElement>(null);
+  const restoreUploadRef = React.useRef<HTMLInputElement>(null);
   const mainRef = React.useRef<HTMLElement>(null);
 
   // --- EPISODE PAGES (/episodes/<slug>-<id>) ---
@@ -247,26 +249,8 @@ const App: React.FC = () => {
   
   const downloadVideosAsCsv = () => {
     if (videos.length === 0) return;
-    const headers = [
-      "YouTubeID", "Title", "Headline", "FullDescription", "GuestName", 
-      "GuestProfiles", "TargetAudience", "Topics", "Transcript", "PublishedDate", "IsShort", "SpotifyUrl"
-    ];
-    const rows = videos.map(v => [
-      v.youtubeId,
-      `"${(v.title || '').replace(/"/g, '""')}"`,
-      `"${(v.headline || '').replace(/"/g, '""')}"`,
-      `"${(v.fullDescription || '').replace(/"/g, '""')}"`,
-      `"${(v.guestName || '').replace(/"/g, '""')}"`,
-      `"${v.guestProfiles.join(', ')}"`,
-      `"${(v.targetAudience || []).join(', ')}"`,
-      `"${v.topics.join(', ')}"`,
-      `"${(v.transcript || '').replace(/"/g, '""')}"`,
-      v.publishedAt || '',
-      v.isShort || 'N',
-      v.spotifyUrl || ''
-    ]);
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    // Every field, including ID and CreatedAt, so the CSV can be re-imported/restored
+    const blob = new Blob([videosToCsv(videos)], { type: 'text/csv;charset=utf-8;' });
     const downloadUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = downloadUrl;
@@ -303,152 +287,81 @@ const App: React.FC = () => {
       setVideos(updatedList);
       setIsModalOpen(false);
   };
-  const handleCsvUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Upload (CSV): adds episodes that aren't on the site yet; existing ones are skipped
+  const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const csvText = event.target?.result as string;
-        // Split by newlines, handling both Windows and Mac line endings
-        const lines = csvText.split(/\r?\n/).filter(line => line.trim() !== '');
-
-        if (lines.length < 2) throw new Error("CSV is empty or missing data rows.");
-
-        // Custom parser to handle Google Sheets quoting (e.g., "Hello, World")
-        const parseRow = (str: string) => {
-            const result = [];
-            let cur = '';
-            let inQuotes = false;
-            for (let i = 0; i < str.length; i++) {
-                if (inQuotes) {
-                    if (str[i] === '"' && str[i + 1] === '"') { cur += '"'; i++; } // Escaped quote
-                    else if (str[i] === '"') { inQuotes = false; }
-                    else { cur += str[i]; }
-                } else {
-                    if (str[i] === '"') { inQuotes = true; }
-                    else if (str[i] === ',') { result.push(cur.trim()); cur = ''; }
-                    else { cur += str[i]; }
-                }
-            }
-            result.push(cur.trim());
-            return result;
-        };
-
-        // Normalize headers to lowercase, removing spaces/special characters for easy matching
-        const headers = parseRow(lines[0]).map(h => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
-        const parsedVideos: VideoEntry[] = [];
-
-        for (let i = 1; i < lines.length; i++) {
-          const row = parseRow(lines[i]);
-          if (row.length < 2) continue; // Skip empty/malformed rows
-
-          // Helper to find the right column regardless of slight naming variations in the CSV
-          const getVal = (possibleNames: string[]) => {
-             const idx = headers.findIndex(h => possibleNames.some(n => h.includes(n)));
-             return idx !== -1 ? (row[idx] ?? '') : '';
-          };
-
-          // Helper to parse comma or pipe-separated lists in a single cell
-          const parseArray = (val: string) => val.split(/[,|]/).map(s => s.trim()).filter(s => s !== '');
-
-          const video: VideoEntry = {
-            id: crypto.randomUUID(),
-            title: getVal(['title']),
-            headline: getVal(['headline']),
-            fullDescription: getVal(['description', 'fulldescription']),
-            guestName: getVal(['guest', 'guestname']),
-            isShort: getVal(['isshort', 'short']).toUpperCase() === 'Y' ? 'Y' : 'N',
-            youtubeId: getVal(['youtube', 'youtubeid', 'videoid']),
-            spotifyUrl: getVal(['spotify', 'spotifyurl']),
-            guestProfiles: parseArray(getVal(['profile', 'guestprofile', 'guestprofiles'])),
-            targetAudience: parseArray(getVal(['audience', 'targetaudience'])),
-            topics: parseArray(getVal(['topic', 'topics'])),
-            createdAt: Date.now()
-          };
-
-          // Only stage the video if it has the bare minimum requirements
-          if (video.title && video.youtubeId) {
-              parsedVideos.push(video);
-          }
-        }
-
-        if (parsedVideos.length === 0) {
-            throw new Error("No valid videos found. Ensure your CSV has 'Title' and 'YouTubeID' columns.");
-        }
-
-        // Send to our storage batcher (which skips duplicates automatically!)
-        const updatedList = await videoStorage.bulkAdd(parsedVideos);
-        setVideos(updatedList);
-        
-        alert(`Success! Processed ${parsedVideos.length} valid rows from CSV. Duplicates were safely skipped.`);
-
-      } catch (error: any) {
-        console.error("CSV Upload failed:", error);
-        alert(`Upload failed: ${error.message}`);
-      }
-    };
-    
-    reader.readAsText(file);
-    e.target.value = ''; // Reset input
+    try {
+      const parsed = videosFromCsv(await file.text());
+      const before = videos.length;
+      const updatedList = await videoStorage.bulkAdd(parsed);
+      setVideos(updatedList);
+      const added = updatedList.length - before;
+      alert(`CSV processed: ${added} new episode${added === 1 ? '' : 's'} added, ${parsed.length - added} already on the site (skipped).\n\nTo overwrite existing episodes, use "Restore from Backup".`);
+    } catch (error: any) {
+      console.error("CSV Upload failed:", error);
+      alert(`Upload failed: ${error.message}`);
+    } finally {
+      e.target.value = '';
+    }
   };
 
+  // Upload (JSON Backup): adds episodes that aren't on the site yet; existing ones are skipped
   const handleJsonUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     try {
-      const text = await file.text();
-      const json = JSON.parse(text);
-
-      const importedVideos: VideoEntry[] = Array.isArray(json)
-        ? json
-        : Array.isArray(json.videos)
-          ? json.videos
-          : Array.isArray(json.data?.videos)
-            ? json.data.videos
-            : Array.isArray(json.items)
-              ? json.items
-              : Array.isArray(json.documents)
-                ? json.documents
-                : [];
-
-      if (!importedVideos || importedVideos.length === 0) {
-        throw new Error("No videos found in JSON file. Expected an array of video objects or a JSON object with a 'videos' array.");
-      }
-
-      const validVideos = importedVideos.filter((item: any) => item && (item.youtubeId || item.YouTubeID || item.youtubeID) && (item.title || item.Title));
-      if (validVideos.length === 0) {
-        throw new Error("Uploaded JSON contains no valid video records. Each item should include at least 'youtubeId' and 'title'.");
-      }
-
-      const normalizedVideos = validVideos.map((item: any) => ({
-        ...item,
-        youtubeId: item.youtubeId || item.YouTubeID || item.youtubeID || item.videoId || item.videoID || '',
-        title: item.title || item.Title || '',
-        headline: item.headline || item.Headline || item.headline || '',
-        description: item.description || item.Description || item.fullDescription || item.FullDescription || '',
-        fullDescription: item.fullDescription || item.FullDescription || item.description || item.Description || '',
-        guestName: item.guestName || item.GuestName || item.guest || item.Guest || '',
-        guestProfiles: item.guestProfiles || item.GuestProfiles || item.guestProfile || item.GuestProfile || [],
-        targetAudience: item.targetAudience || item.TargetAudience || item.audience || item.Audience || [],
-        topics: item.topics || item.Topics || [],
-        transcript: item.transcript || item.Transcript || '',
-        spotifyUrl: item.spotifyUrl || item.SpotifyUrl || item.spotifyURL || item.SpotifyURL || '',
-        publishedAt: item.publishedAt || item.PublishedDate || item.PublishedAt || '',
-        createdAt: typeof item.createdAt === 'number' ? item.createdAt : (item.createdAt ? Date.parse(item.createdAt as string) || Date.now() : Date.now()),
-        isShort: ['Y', 'N'].includes(item.isShort) ? item.isShort : ['Y', 'N'].includes(item.is_short) ? item.is_short : ['Y', 'N'].includes(item.IsShort) ? item.IsShort : ['Y', 'N'].includes(item.Short) ? item.Short : undefined,
-        id: item.id || crypto.randomUUID(),
-      })) as VideoEntry[];
-
-      const updatedList = await videoStorage.bulkAdd(normalizedVideos);
+      const parsed = videosFromJson(await file.text());
+      const before = videos.length;
+      const updatedList = await videoStorage.bulkAdd(parsed);
       setVideos(updatedList);
-      console.log(`JSON upload complete, refreshed videos count: ${updatedList.length}`);
-      alert(`Success! Imported ${normalizedVideos.length} videos from JSON backup.`);
+      const added = updatedList.length - before;
+      alert(`JSON processed: ${added} new episode${added === 1 ? '' : 's'} added, ${parsed.length - added} already on the site (skipped).\n\nTo overwrite existing episodes, use "Restore from Backup".`);
     } catch (error: any) {
       console.error("JSON Import failed:", error);
       alert(`JSON Import failed: ${error.message}`);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  // Restore from Backup (JSON or CSV): overwrites matching episodes with the backup
+  // version and re-adds missing ones. Asks for confirmation with exact counts first.
+  const handleRestoreUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const backup = await videosFromFile(file);
+      const byId = new Map(videos.map(v => [v.id, v]));
+      const byYoutube = new Map(videos.map(v => [v.youtubeId, v]));
+      // Match on id first; fall back to the YouTube video so we overwrite instead of duplicating
+      const toWrite = backup.map(b => {
+        const existing = byId.get(b.id) || byYoutube.get(b.youtubeId);
+        return existing ? { ...b, id: existing.id } : b;
+      });
+      const overwriteCount = toWrite.filter(v => byId.has(v.id)).length;
+      const addCount = toWrite.length - overwriteCount;
+      const backupIds = new Set(toWrite.map(v => v.id));
+      const untouched = videos.filter(v => !backupIds.has(v.id)).length;
+
+      const ok = window.confirm(
+        `RESTORE FROM BACKUP: ${file.name}\n\n` +
+        `• ${overwriteCount} episode${overwriteCount === 1 ? '' : 's'} will be OVERWRITTEN with the backup version\n` +
+        `• ${addCount} missing episode${addCount === 1 ? '' : 's'} will be added back\n` +
+        `• ${untouched} episode${untouched === 1 ? '' : 's'} not in the backup will be left as they are\n\n` +
+        `Any edits made since this backup to the overwritten episodes will be lost. Continue?`
+      );
+      if (!ok) return;
+
+      const result = await videoStorage.restore(toWrite);
+      setVideos(result.videos);
+      logEvent('ADMIN_RESTORE', `Restored ${result.saved} episode(s) from ${file.name}${result.failed ? `, ${result.failed} failed` : ''}`);
+      alert(result.failed
+        ? `Restored ${result.saved} episodes, but ${result.failed} failed. Check you're logged in as an admin and try again.`
+        : `Restore complete: ${result.saved} episodes restored from ${file.name}.`);
+    } catch (error: any) {
+      console.error("Restore failed:", error);
+      alert(`Restore failed: ${error.message}`);
     } finally {
       e.target.value = '';
     }
@@ -643,6 +556,10 @@ const App: React.FC = () => {
                                     <UploadCloud size={14} className="text-purple-600" /> Upload (CSV)
                                   </button>
 
+                                  <button onClick={() => { restoreUploadRef.current?.click(); setIsSettingsOpen(false); }} className="w-full text-left px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg flex items-center gap-2 cursor-pointer">
+                                    <RefreshCcw size={14} className="text-red-600" /> Restore from Backup
+                                  </button>
+
                                   <div className="h-px bg-gray-100 my-1"></div>
                                   <div className="px-3 py-2 text-xs font-bold text-gray-400 uppercase tracking-wider">Data Export</div>
                                   <button onClick={() => { downloadVideosAsCsv(); setIsSettingsOpen(false); }} className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 rounded-lg flex items-center gap-2">
@@ -805,6 +722,7 @@ const App: React.FC = () => {
     {/* Hidden file inputs — must live outside dropdown so onChange fires reliably */}
     <input ref={jsonUploadRef} type="file" accept=".json" className="hidden" onChange={handleJsonUpload} />
     <input ref={csvUploadRef} type="file" accept=".csv" className="hidden" onChange={handleCsvUpload} />
+    <input ref={restoreUploadRef} type="file" accept=".json,.csv" className="hidden" onChange={handleRestoreUpload} />
 
     {/* MODALS */}
     {showPasswordModal && (
