@@ -1,9 +1,12 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Visitor activity logs hold IP addresses and locations: anyone may add one (the site logs
+    // anonymous visits), but only admins may read them, and nobody may edit or delete them.
     match /activity_logs/{logId} {
-      allow read: if true;
-      allow write: if true;
+      allow create: if true;
+      allow read: if request.auth != null && request.auth.token.email in ['admin@thehireground.com', 'taibalo@bu.edu'];
+      allow update, delete: if false;
     }
     match /{document=**} {
       allow read: if true;

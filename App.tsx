@@ -717,6 +717,12 @@ const App: React.FC = () => {
 
       <footer className="shrink-0 border-t border-gray-200 bg-white px-3 md:px-6 py-2 flex items-center justify-between gap-3 text-xs text-gray-400">
         <span className="truncate">&copy; {new Date().getFullYear()} The Hire Ground Podcast</span>
+        <nav aria-label="Site" className="flex items-center gap-3 ml-auto">
+          <a href="/topics" className="hover:text-gray-600">Topics</a>
+          <a href="/about" className="hover:text-gray-600">About</a>
+          <a href="/contact" className="hover:text-gray-600">Contact</a>
+          <a href="/privacy" className="hover:text-gray-600">Privacy</a>
+        </nav>
         {!isAdminMode && (
           <button
             onClick={() => setShowPasswordModal(true)}

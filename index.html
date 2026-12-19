@@ -16,6 +16,7 @@
     <title>The Hire Ground Podcast with Tom Castriota | Career Advice</title>
     <meta name="description" content="Hiring managers and tech leaders from PayPal, Goldman Sachs, Accenture and Google reveal what really gets you hired and promoted in tech, data and fintech." />
     <link rel="canonical" href="https://thehiregroundpodcast.com/" />
+    <link rel="alternate" type="text/markdown" href="https://thehiregroundpodcast.com/index.md" />
 
     <!-- Link previews (LinkedIn, Facebook, Slack, X) -->
     <meta property="og:type" content="website" />
@@ -23,11 +24,17 @@
     <meta property="og:title" content="The Hire Ground Podcast with Tom Castriota | Career Advice" />
     <meta property="og:description" content="Hiring managers and tech leaders from PayPal, Goldman Sachs, Accenture and Google reveal what really gets you hired and promoted in tech, data and fintech." />
     <meta property="og:url" content="https://thehiregroundpodcast.com/" />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content="https://thehiregroundpodcast.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Hire Ground Podcast with Tom Castriota" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://thehiregroundpodcast.com/og-image.png" />
     <meta name="twitter:title" content="The Hire Ground Podcast with Tom Castriota | Career Advice" />
     <meta name="twitter:description" content="Hiring managers and tech leaders from PayPal, Goldman Sachs, Accenture and Google reveal what really gets you hired and promoted in tech, data and fintech." />
 
-    <!-- Structured data: tells search engines this site is a podcast and who hosts it -->
+    <!-- Structured data: tells search engines this site is a podcast and who hosts it.
+         server.mjs replaces this block at runtime with the version built from site-content.mjs. -->
     <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -40,23 +47,37 @@
       "url": "https://thehiregroundpodcast.com/",
       "description": "The Hire Ground Podcast with Tom Castriota: hiring managers and tech leaders from PayPal, Goldman Sachs, Accenture and Google reveal what really gets you hired, promoted and respected in tech, data and fintech careers.",
       "inLanguage": "en",
-      "author": {
-        "@type": "Person",
-        "name": "Tom Castriota",
-        "url": "https://www.linkedin.com/in/tomcastriota/"
-      },
-      "sameAs": [
-        "https://www.youtube.com/@TheHireGroundPodcast"
-      ]
+      "image": "https://thehiregroundpodcast.com/og-image.png",
+      "author": { "@id": "https://thehiregroundpodcast.com/#host" },
+      "publisher": { "@id": "https://thehiregroundpodcast.com/#organization" },
+      "sameAs": ["https://www.youtube.com/@TheHireGroundPodcast"]
+    },
+    {
+      "@type": "Person",
+      "@id": "https://thehiregroundpodcast.com/#host",
+      "name": "Tom Castriota",
+      "url": "https://thehiregroundpodcast.com/about",
+      "jobTitle": "Podcast host",
+      "description": "Tom Castriota is the host of The Hire Ground Podcast and a technology and data leader with more than 20 years of experience hiring and managing teams in fintech and financial services.",
+      "sameAs": ["https://www.linkedin.com/in/tomcastriota/"]
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://thehiregroundpodcast.com/#organization",
+      "name": "The Hire Ground Podcast",
+      "alternateName": "The Hire Ground Podcast with Tom Castriota",
+      "url": "https://thehiregroundpodcast.com/",
+      "logo": "https://thehiregroundpodcast.com/logo.png",
+      "founder": { "@id": "https://thehiregroundpodcast.com/#host" },
+      "sameAs": ["https://www.youtube.com/@TheHireGroundPodcast"]
     },
     {
       "@type": "WebSite",
       "@id": "https://thehiregroundpodcast.com/#website",
       "name": "The Hire Ground Podcast",
+      "alternateName": "The Hire Ground Podcast with Tom Castriota",
       "url": "https://thehiregroundpodcast.com/",
-      "publisher": {
-        "@id": "https://thehiregroundpodcast.com/#podcast"
-      }
+      "publisher": { "@id": "https://thehiregroundpodcast.com/#organization" }
     }
   ]
 }
@@ -68,6 +89,7 @@
       }
     </style>
 <link rel="icon" type="image/svg+xml" href="/mic.svg" />
+    <link rel="apple-touch-icon" href="/logo.png" />
 </head>
   <body class="bg-gray-50 text-gray-900">
     <div id="root"></div>

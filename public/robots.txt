@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
 
+# Guide for AI assistants and agents: https://thehiregroundpodcast.com/llms.txt
+# Every page also has a Markdown version: add .md to its URL.
+
 Sitemap: https://thehiregroundpodcast.com/sitemap.xml

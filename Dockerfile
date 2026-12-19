@@ -26,7 +26,7 @@ WORKDIR /app
 
 # 1. Copy the build artifacts from Stage 1 and the server
 COPY --from=build /app/dist ./dist
-COPY server.mjs ./
+COPY server.mjs site-content.mjs ./
 
 # 2. Expose the port Cloud Run expects
 ENV PORT=8080
