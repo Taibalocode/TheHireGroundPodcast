@@ -27,7 +27,7 @@ export const HOST = {
 // Where the show lives. Leave a value empty ('') to hide it everywhere.
 export const LINKS = {
   youtube: 'https://www.youtube.com/@TheHireGroundPodcast',
-  spotify: '',        // TODO (Tom): Spotify show URL, e.g. https://open.spotify.com/show/XXXX
+  spotify: 'https://open.spotify.com/show/3iuUSQ9jR4gDEuHldClUhz',
   apple: '',          // TODO (Tom): Apple Podcasts URL once listed
   linkedinPage: '',   // TODO (Tom): your LinkedIn showcase/company page for the show
 };
@@ -38,16 +38,16 @@ export const CONTACT_EMAIL = process.env.CONTACT_EMAIL || '';
 
 // Privacy notice. Describes what the site actually does today (see services/logger.ts and index.html).
 // Not legal advice: have it reviewed if you add ads, a newsletter or anything that collects more data.
-export const PRIVACY_UPDATED = 'December 18, 2026';
+export const PRIVACY_UPDATED = 'December 20, 2026';
 export const PRIVACY_SECTIONS = [
   ['Who we are', [
     'thehiregroundpodcast.com is the episode directory for The Hire Ground Podcast, run by Tom Castriota. Visitors do not need an account, and we do not sell personal information.',
   ]],
   ['What we collect', [
-    'Google Analytics and Google Ads tags: these use cookies to count visits, see which pages are popular and measure whether our ads work. Google processes this data under its own privacy policy (policies.google.com/privacy).',
-    'Visit and search logs: when you use the directory, the site records the pages you open, the searches you type, your browser type, screen size, referring page, and an approximate location (IP address, city, region and country) looked up through the ipapi.co service. We use this to understand what listeners are looking for and to improve the show.',
-    'AI search: when you use the "Ask" search box, your question and the episode list are sent to Google Gemini to find matching episodes. Please do not type personal details into the search box.',
-    'Your browser: the site stores some data in your browser (localStorage) so the directory loads quickly. You can clear it at any time in your browser settings.',
+    'Google Analytics and Google Ads tags: these use cookies to count visits, see which pages are popular and measure whether our ads work. We also send Google Analytics anonymous events about how the directory is used, such as which filters are selected, which episodes are opened and the words typed into the search box. Google processes this data under its own privacy policy (policies.google.com/privacy).',
+    'Visit and search logs: when you use the directory, the site records the pages you open, the searches you type, your browser type, screen size, referring page, and an approximate location (IP address, city, region and country) looked up through the ipapi.co service. Only the site administrators can read these logs. We use them to understand what listeners are looking for and to improve the show.',
+    'AI search: when a search in the search box finds no direct match, your search and the episode list are sent to Google Gemini to find related episodes. Please do not type personal details into the search box.',
+    'Your browser: the site keeps a copy of your own recent activity in your browser (localStorage). You can clear it at any time in your browser settings.',
   ]],
   ['Video and audio', [
     'Episodes are hosted on YouTube and Spotify. When you play or follow a link to them, those services apply their own privacy policies.',

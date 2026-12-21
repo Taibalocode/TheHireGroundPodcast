@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { searchVideosWithAI } from './services/geminiService';
 import { smartSearch } from './utils/smartSearch';
-import { logEvent, getLogs, initLoggerSession, syncLogsWithCloud, downloadLogsAsCsv, downloadLogsAsJson } from './services/logger';
+import { logEvent, getLogs, initLoggerSession, downloadLogsAsCsv, downloadLogsAsJson } from './services/logger';
 import { Documentation } from './components/Documentation';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { TagManager } from './components/TagManager';
@@ -133,8 +133,8 @@ const App: React.FC = () => {
         const fetched = await videoStorage.getAll();
         setVideos(fetched);
 
-        // Sync Cloud Logs and initialize GeoData (run in background, don't block loading)
-        syncLogsWithCloud();
+        // Initialize visit logging (runs in background). Cloud logs are only loaded by the
+        // admin Analytics dashboard: they're admin-only and must not download to visitors.
         initLoggerSession();
       } catch (e) { 
         console.error(e); 

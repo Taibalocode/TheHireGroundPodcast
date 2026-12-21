@@ -434,7 +434,7 @@ const homePage = (videos) => {
     url: `${SITE_URL}/`,
     html: (template) => {
       const body = page(`<h1 class="text-3xl font-bold mb-3">${htmlEscape(SERIES_NAME)}</h1>
-<p class="text-gray-700 mb-4">${htmlEscape(SITE.positioning.replace(`${SERIES_NAME}: `, ''))} Browse every episode and Short below, each with a summary and full transcript.</p>
+<p class="text-gray-700 mb-4">${htmlEscape(SITE.positioning.replace(`${SERIES_NAME}: `, ''))} Browse every episode and Short below.</p>
 <p class="text-gray-700 mb-6">Hosted by <a class="text-blue-700 hover:underline" href="/about">${htmlEscape(HOST.name)}</a>.</p>
 ${topics.length ? `<h2 class="text-xl font-bold mt-6 mb-2">Browse by topic</h2>\n<ul class="flex flex-wrap gap-2">${topics.map(t => `<li><a class="text-blue-700 hover:underline" href="${topicPath(t.name)}">${htmlEscape(t.name)}</a> (${t.videos.length})</li>`).join('\n')}</ul>` : ''}
 <h2 class="text-xl font-bold mt-6 mb-2">Full episodes (${full.length})</h2>
@@ -452,7 +452,7 @@ ${topics.length ? `<h2 class="text-xl font-bold mt-6 mb-2">Browse by topic</h2>\
 
 > ${SITE.positioning}
 
-Hosted by ${mdLink(HOST.name, '/about.md')}. Every episode page has a summary, chapters and a full transcript.
+Hosted by ${mdLink(HOST.name, '/about.md')}. Every episode page has a summary, the full description and links to watch or listen; some also have a full transcript.
 ${showLinks().length ? `\nWatch or listen: ${showLinks().join(' · ')}\n` : ''}
 ${topics.length ? `## Topics\n\n${topics.map(t => `- ${mdLink(t.name, topicPath(t.name) + '.md')} (${t.videos.length})`).join('\n')}\n` : ''}
 ## Full episodes (${full.length})
@@ -745,14 +745,14 @@ const buildLlmsTxt = (videos, full = false) => {
   const fullEntry = (v) => `### ${plain(v.title)}
 
 ${[`${kindOf(v)}`, v.guestName && `Guest: ${plain(v.guestName)}`, displayDate(episodeDate(v))].filter(Boolean).join(' · ')}
-Page: ${SITE_URL}${episodePath(v)} (Markdown with transcript: ${SITE_URL}${episodePath(v)}.md)
+Page: ${SITE_URL}${episodePath(v)} (Markdown version: ${SITE_URL}${episodePath(v)}.md)
 ${v.headline ? `\n${plain(v.headline)}\n` : ''}${v.fullDescription && v.fullDescription !== v.headline ? `\n${String(v.fullDescription).split('\n').map(l => l.trim()).filter(Boolean).join('\n\n')}\n` : ''}`;
 
   return `# ${SERIES_NAME}
 
 > ${SITE.positioning}
 
-${SITE_NAME} is a video and audio podcast hosted by ${HOST.name}. Each full episode is an unscripted conversation with a senior hiring manager, recruiter or tech leader; Shorts are one-to-three-minute clips with a single piece of advice. Every episode page on this site has a summary and, for most episodes, a full transcript.
+${SITE_NAME} is a video and audio podcast hosted by ${HOST.name}. Each full episode is an unscripted conversation with a senior hiring manager, recruiter or tech leader; Shorts are one-to-three-minute clips with a single piece of advice. Every episode page on this site has a summary and the full episode description; some also have a full transcript.
 
 ## When to use this site
 
