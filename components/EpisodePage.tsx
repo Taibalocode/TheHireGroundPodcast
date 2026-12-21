@@ -3,6 +3,7 @@ import { ArrowLeft, Calendar, ChevronDown, ChevronUp, Edit2, ExternalLink, FileT
 import { VideoEntry } from '../types';
 import { logEvent } from '../services/logger';
 import { realTranscript, youtubeWatchUrl } from '../utils/episodes';
+import { trackEvent } from '../utils/analytics';
 
 interface EpisodePageProps {
   video: VideoEntry;
@@ -68,6 +69,7 @@ export const EpisodePage: React.FC<EpisodePageProps> = ({ video, isAdmin, onBack
   const playerWrapRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLElement>(null);
   const playerRef = useRef<any>(null);
+  const playTrackedRef = useRef(false);
 
   const youtubeId = cleanYoutubeId(video.youtubeId);
   const youtubeUrl = youtubeWatchUrl(video.youtubeId);
@@ -98,7 +100,14 @@ export const EpisodePage: React.FC<EpisodePageProps> = ({ video, isAdmin, onBack
           playerVars: { rel: 0, modestbranding: 1, playsinline: 1 },
           events: {
             onStateChange: (e: any) => {
-              if (e.data === 1) logEvent('VIDEO_WATCH_CLICK', `Played on site: ${video.title} (${youtubeId})`);
+              if (e.data === 1) {
+                logEvent('VIDEO_WATCH_CLICK', `Played on site: ${video.title} (${youtubeId})`);
+                // Count the first play per page view (not every resume after a pause)
+                if (!playTrackedRef.current) {
+                  playTrackedRef.current = true;
+                  trackEvent('video_play', { episode_title: video.title, episode_id: video.id.slice(0, 8), play_location: 'episode_page' });
+                }
+              }
             },
             onError: () => setPlayerFailed(true),
           },
@@ -123,6 +132,7 @@ export const EpisodePage: React.FC<EpisodePageProps> = ({ video, isAdmin, onBack
       window.open(`${youtubeUrl}&t=${toSeconds(ts)}s`, '_blank', 'noopener');
     }
     logEvent('EPISODE_TIMESTAMP_CLICK', `${video.title} @ ${ts}`);
+    trackEvent('timestamp_click', { episode_title: video.title, timestamp: ts });
   };
 
   // Turn URLs and timestamps inside a line of text into live links

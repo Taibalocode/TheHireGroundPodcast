@@ -17,6 +17,7 @@ import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { TagManager } from './components/TagManager';
 import { CareerPathQuiz } from './components/CareerPathQuiz';
 import { EpisodePage } from './components/EpisodePage';
+import { trackEvent, setTrackingSuppressed } from './utils/analytics';
 import { videosToCsv, videosFromCsv, videosFromJson, videosFromFile } from './utils/backup';
 import { episodeIdFromPath, episodePath, findEpisodeByIdPrefix, hasEpisodePage } from './utils/episodes';
 import { signInWithEmailAndPassword } from 'firebase/auth';
@@ -64,11 +65,15 @@ const App: React.FC = () => {
   const restoreUploadRef = React.useRef<HTMLInputElement>(null);
   const mainRef = React.useRef<HTMLElement>(null);
 
+  // Don't count admin browsing in Google Analytics
+  useEffect(() => { setTrackingSuppressed(isAdminMode); }, [isAdminMode]);
+
   // --- EPISODE PAGES (/episodes/<slug>-<id>) ---
   const [episodeIdPrefix, setEpisodeIdPrefix] = useState<string | null>(() => episodeIdFromPath(window.location.pathname));
   const currentEpisode = episodeIdPrefix ? findEpisodeByIdPrefix(videos, episodeIdPrefix) : undefined;
 
-  const openEpisode = (video: VideoEntry) => {
+  const openEpisode = (video: VideoEntry, source: string = 'episode_list') => {
+    trackEvent('episode_open', { open_source: source, episode_title: video.title, episode_id: video.id.slice(0, 8), is_short: video.isShort === 'Y' });
     window.history.pushState({}, '', episodePath(video));
     setEpisodeIdPrefix(video.id.slice(0, 8).toLowerCase());
     setView('directory');
@@ -174,6 +179,7 @@ const App: React.FC = () => {
     if (localIds.length > 0) {
         setAiResultIds(localIds);
         setFilterState(prev => ({ ...prev, aiSearchActive: true }));
+        trackEvent('search', { search_term: aiQuery.trim(), search_source: 'smart_search', results_count: localIds.length });
         logEvent('AI_SEARCH_SUCCESS', `Prompt: "${aiQuery}" | Found: ${localIds.length} (local)`);
         return;
     }
@@ -183,6 +189,7 @@ const App: React.FC = () => {
     try {
         const ids = await searchVideosWithAI(aiQuery, videos);
         setAiResultIds(ids);
+        trackEvent('search', { search_term: aiQuery.trim(), search_source: 'gemini', results_count: ids.length });
         setFilterState(prev => ({ ...prev, aiSearchActive: true }));
         logEvent(ids.length ? 'AI_SEARCH_SUCCESS' : 'AI_SEARCH_EMPTY', `Prompt: "${aiQuery}" | Found: ${ids.length} (gemini)`);
     } catch (err: any) {
@@ -190,6 +197,7 @@ const App: React.FC = () => {
         console.warn("AI search unavailable:", err?.message || err);
         setAiResultIds([]);
         setFilterState(prev => ({ ...prev, aiSearchActive: true }));
+        trackEvent('search', { search_term: aiQuery.trim(), search_source: 'unavailable', results_count: 0 });
         logEvent('AI_SEARCH_EMPTY', `Prompt: "${aiQuery}" | AI unavailable`);
     } finally {
         setIsAiSearching(false);
@@ -448,7 +456,7 @@ const App: React.FC = () => {
         <div className="flex items-center gap-3 shrink-0">
            {/* Public Career Path Quiz CTA */}
            <button
-              onClick={() => setView('quiz')}
+              onClick={() => { trackEvent('find_your_episode_click', { menu_location: 'top_nav' }); setView('quiz'); }}
               title="Find Your Episode"
               className={`flex items-center gap-1.5 px-2.5 md:px-4 h-10 rounded-xl font-bold text-sm shadow-sm transition-all active:scale-95 shrink-0 border ${
                 view === 'quiz' ? 'bg-amber-500 text-white border-amber-500' : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border-amber-200'
@@ -463,7 +471,7 @@ const App: React.FC = () => {
            {view === 'directory' && (
              <div className="flex items-center bg-white border border-gray-200 rounded-xl h-10 overflow-hidden shadow-sm shrink-0">
                  <button 
-                     onClick={() => setSortOrder('desc')} 
+                     onClick={() => { trackEvent('sort_change', { menu_location: 'top_nav', filter_value: 'newest' }); setSortOrder('desc'); }} 
                      className={`px-3 h-full flex items-center justify-center transition-colors ${sortOrder === 'desc' ? 'bg-blue-50 text-blue-600' : 'text-gray-400 hover:bg-gray-50'}`}
                      title="Latest First"
                  >
@@ -471,7 +479,7 @@ const App: React.FC = () => {
                  </button>
                  <div className="w-px h-full bg-gray-200"></div>
                  <button 
-                     onClick={() => setSortOrder('asc')} 
+                     onClick={() => { trackEvent('sort_change', { menu_location: 'top_nav', filter_value: 'oldest' }); setSortOrder('asc'); }} 
                      className={`px-3 h-full flex items-center justify-center transition-colors ${sortOrder === 'asc' ? 'bg-blue-50 text-blue-600' : 'text-gray-400 hover:bg-gray-50'}`}
                      title="Oldest First"
                  >
@@ -484,21 +492,21 @@ const App: React.FC = () => {
            {view === 'directory' && (
              <div className="hidden xl:flex items-center bg-white p-0.5 rounded-lg border border-gray-200 overflow-hidden shadow-sm h-10">
                  <button 
-                     onClick={() => setViewMode('list')} 
+                     onClick={() => { trackEvent('layout_change', { menu_location: 'top_nav', filter_value: 'list' }); setViewMode('list'); }} 
                      className={`px-3 h-full flex items-center justify-center transition-all ${viewMode === 'list' ? 'bg-amber-100 text-amber-400 font-bold' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`} 
                      title="List View"
                  >
                      <List size={18} />
                  </button>
                  <button 
-                     onClick={() => setViewMode('gallery')} 
+                     onClick={() => { trackEvent('layout_change', { menu_location: 'top_nav', filter_value: 'gallery' }); setViewMode('gallery'); }} 
                      className={`px-3 h-full flex items-center justify-center transition-all ${viewMode === 'gallery' ? 'bg-amber-100 text-amber-400 font-bold' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`} 
                      title="Gallery View"
                  >
                      <Layout size={18} />
                  </button>
                  <button 
-                     onClick={() => setViewMode('detailed')} 
+                     onClick={() => { trackEvent('layout_change', { menu_location: 'top_nav', filter_value: 'detailed' }); setViewMode('detailed'); }} 
                      className={`px-3 h-full flex items-center justify-center transition-all ${viewMode === 'detailed' ? 'bg-amber-100 text-amber-400 font-bold' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`} 
                      title="Detailed View"
                  >
@@ -643,7 +651,7 @@ const App: React.FC = () => {
                       onEdit={() => { setEditingVideo(video); setIsModalOpen(true); }}
                       viewMode={viewMode}
                       episodeHref={hasEpisodePage(video) ? episodePath(video) : undefined}
-                      onOpenEpisode={() => openEpisode(video)}
+                      onOpenEpisode={() => openEpisode(video, filterState.aiSearchActive && aiResultIds ? (aiQuery ? 'search_results' : 'quiz_results') : 'episode_list')}
                   />
               ))}
           </div>
@@ -664,6 +672,7 @@ const App: React.FC = () => {
           <CareerPathQuiz
             videos={videos}
             onViewResults={(videoIds) => {
+              trackEvent('quiz_complete', { results_count: videoIds.length });
               setAiQuery('');
               setAiResultIds(videoIds);
               setFilterState(prev => ({ ...prev, aiSearchActive: true, searchQuery: '' }));

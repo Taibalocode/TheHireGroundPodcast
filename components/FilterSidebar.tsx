@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { FilterState, VideoEntry } from '../types';
 import { Filter, X, Zap, LayoutGrid, PlaySquare, ChevronDown, ChevronRight } from 'lucide-react';
 import { logEvent } from '../services/logger';
+import { trackEvent } from '../utils/analytics';
 
 interface FilterSidebarProps {
   videos: VideoEntry[];
@@ -15,6 +16,12 @@ interface FilterSidebarProps {
 }
 
 type ListKey = 'selectedProfiles' | 'selectedTopics' | 'selectedAudiences';
+const FILTER_TYPE: Record<ListKey, string> = { selectedProfiles: 'guest_profile', selectedTopics: 'topic', selectedAudiences: 'target_audience' };
+
+const setVideoType = (setFilterState: FilterSidebarProps['setFilterState'], value: FilterState['shortsFilter']) => {
+  trackEvent('filter_select', { menu_location: 'left_pane', filter_type: 'video_type', filter_value: value });
+  setFilterState(p => ({ ...p, shortsFilter: value }));
+};
 
 // One collapsible group of checkboxes (Guest Profile, Topics, Target Audience)
 const FilterSection: React.FC<{
@@ -73,7 +80,10 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   const toggle = (key: ListKey, value: string, logType: string) => {
     setFilterState(prev => {
       const isAdding = !prev[key].includes(value);
-      if (isAdding) logEvent(logType, `Added ${logType.replace('FILTER_', '').toLowerCase()}: ${value}`);
+      if (isAdding) {
+        logEvent(logType, `Added ${logType.replace('FILTER_', '').toLowerCase()}: ${value}`);
+        trackEvent('filter_select', { menu_location: 'left_pane', filter_type: FILTER_TYPE[key], filter_value: value });
+      }
       return {
         ...prev,
         [key]: isAdding ? [...prev[key], value] : prev[key].filter(v => v !== value)
@@ -105,14 +115,14 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
         <div>
           <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Video Type</h3>
           <div className="flex flex-col gap-1">
-            <button onClick={() => setFilterState(p => ({...p, shortsFilter: 'all'}))} className={`flex items-center gap-2 px-3 py-2 text-sm rounded-lg ${filterState.shortsFilter === 'all' ? 'bg-amber-100 text-amber-900' : 'text-gray-600 hover:bg-gray-50'}`}><LayoutGrid size={14}/> All</button>
-            <button onClick={() => setFilterState(p => ({...p, shortsFilter: 'videos'}))} className={`flex items-center gap-2 px-3 py-2 text-sm rounded-lg ${filterState.shortsFilter === 'videos' ? 'bg-amber-100 text-amber-900' : 'text-gray-600 hover:bg-gray-50'}`}><PlaySquare size={14}/> Full Episodes</button>
-            <button onClick={() => setFilterState(p => ({...p, shortsFilter: 'shorts'}))} className={`flex items-center gap-2 px-3 py-2 text-sm rounded-lg ${filterState.shortsFilter === 'shorts' ? 'bg-amber-100 text-amber-900' : 'text-gray-600 hover:bg-gray-50'}`}><Zap size={14}/> Shorts Only</button>
+            <button onClick={() => setVideoType(setFilterState, 'all')} className={`flex items-center gap-2 px-3 py-2 text-sm rounded-lg ${filterState.shortsFilter === 'all' ? 'bg-amber-100 text-amber-900' : 'text-gray-600 hover:bg-gray-50'}`}><LayoutGrid size={14}/> All</button>
+            <button onClick={() => setVideoType(setFilterState, 'videos')} className={`flex items-center gap-2 px-3 py-2 text-sm rounded-lg ${filterState.shortsFilter === 'videos' ? 'bg-amber-100 text-amber-900' : 'text-gray-600 hover:bg-gray-50'}`}><PlaySquare size={14}/> Full Episodes</button>
+            <button onClick={() => setVideoType(setFilterState, 'shorts')} className={`flex items-center gap-2 px-3 py-2 text-sm rounded-lg ${filterState.shortsFilter === 'shorts' ? 'bg-amber-100 text-amber-900' : 'text-gray-600 hover:bg-gray-50'}`}><Zap size={14}/> Shorts Only</button>
           </div>
         </div>
 
         {isActive && (
-          <button onClick={() => setFilterState(prev => ({ ...prev, selectedProfiles: [], selectedTopics: [], selectedAudiences: [], searchQuery: '', shortsFilter: 'all' }))} className="text-xs text-red-500 font-medium flex items-center gap-1">
+          <button onClick={() => { trackEvent('filter_clear', { menu_location: 'left_pane' }); setFilterState(prev => ({ ...prev, selectedProfiles: [], selectedTopics: [], selectedAudiences: [], searchQuery: '', shortsFilter: 'all' })); }} className="text-xs text-red-500 font-medium flex items-center gap-1">
             <X size={12} /> Clear all filters
           </button>
         )}
