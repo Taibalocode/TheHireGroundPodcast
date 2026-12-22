@@ -464,7 +464,7 @@ const App: React.FC = () => {
     {/* 2. MAIN CONTENT AREA */}
     <div className="flex-1 flex flex-col min-w-0 h-full relative z-10">
       
-      <header className="bg-white border-b border-gray-200 px-3 md:px-6 py-3 flex items-center justify-between shrink-0 relative z-30 gap-3 md:gap-6">
+      <header className="bg-white border-b border-gray-200 px-3 md:px-6 py-3 flex items-center justify-between shrink-0 relative z-30 gap-3 md:gap-4">
   
         <div className="flex items-center gap-2 min-w-0 sm:shrink-0">
           <button onClick={() => setIsMobileMenuOpen(true)} className="p-1.5 text-gray-500 hover:bg-gray-100 rounded-lg lg:hidden shrink-0">
@@ -473,7 +473,11 @@ const App: React.FC = () => {
           <div className="bg-blue-100 p-1.5 rounded-lg text-blue-600 hidden sm:flex shrink-0">
             <Mic size={18} />
           </div>
-          <h1 className="font-bold text-base md:text-xl leading-tight sm:whitespace-nowrap text-gray-900">The Hire Ground Podcast</h1>
+          <h1 className="leading-tight text-gray-900">
+            <span className="block font-bold text-base md:text-xl sm:whitespace-nowrap">The Hire Ground Podcast</span>
+            {/* Host name on its own line keeps the header from pushing the buttons off-screen */}
+            <span className="block text-xs md:text-sm font-medium text-gray-500 whitespace-nowrap">with Tom Castriota</span>
+          </h1>
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
