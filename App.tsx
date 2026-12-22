@@ -19,7 +19,7 @@ import { CareerPathQuiz } from './components/CareerPathQuiz';
 import { EpisodePage } from './components/EpisodePage';
 import { trackEvent, setTrackingSuppressed } from './utils/analytics';
 import { videosToCsv, videosFromCsv, videosFromJson, videosFromFile } from './utils/backup';
-import { episodeIdFromPath, episodePath, findEpisodeByIdPrefix, hasEpisodePage } from './utils/episodes';
+import { episodeIdFromPath, episodePath, episodeSlug, findEpisodeByIdPrefix, hasEpisodePage } from './utils/episodes';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from './services/firebase';
 
@@ -67,6 +67,21 @@ const App: React.FC = () => {
 
   // Don't count admin browsing in Google Analytics
   useEffect(() => { setTrackingSuppressed(isAdminMode); }, [isAdminMode]);
+
+  // Freeze episode addresses: when an admin is logged in, save the current URL slug for
+  // any episode that doesn't have one yet. After that, retitling never changes the URL.
+  const slugBackfillDone = React.useRef(false);
+  useEffect(() => {
+    if (!isAdminMode || slugBackfillDone.current || videos.length === 0) return;
+    const missing = videos.filter(v => !v.slug).map(v => ({ id: v.id, slug: episodeSlug(v) }));
+    slugBackfillDone.current = true;
+    if (missing.length === 0) return;
+    videoStorage.saveSlugs(missing).then(({ saved, failed, videos: fresh }) => {
+      setVideos(fresh);
+      logEvent('ADMIN_SLUGS_SAVED', `Saved URL slugs for ${saved} episode(s)${failed ? `, ${failed} failed` : ''}`);
+      if (failed) slugBackfillDone.current = false; // retry next time
+    });
+  }, [isAdminMode, videos]);
 
   // --- EPISODE PAGES (/episodes/<slug>-<id>) ---
   const [episodeIdPrefix, setEpisodeIdPrefix] = useState<string | null>(() => episodeIdFromPath(window.location.pathname));
@@ -288,7 +303,9 @@ const App: React.FC = () => {
       const completeVideo: VideoEntry = {
           ...newVideo,
           id: crypto.randomUUID(),
-          createdAt: Date.now()
+          createdAt: Date.now(),
+          // The address is fixed at creation; later title edits don't change it
+          slug: episodeSlug(newVideo),
       };
       
       const updatedList = await videoStorage.add(completeVideo); 
@@ -302,7 +319,7 @@ const App: React.FC = () => {
     try {
       const parsed = videosFromCsv(await file.text());
       const before = videos.length;
-      const updatedList = await videoStorage.bulkAdd(parsed);
+      const updatedList = await videoStorage.bulkAdd(parsed.map(v => v.slug ? v : { ...v, slug: episodeSlug(v) }));
       setVideos(updatedList);
       const added = updatedList.length - before;
       alert(`CSV processed: ${added} new episode${added === 1 ? '' : 's'} added, ${parsed.length - added} already on the site (skipped).\n\nTo overwrite existing episodes, use "Restore from Backup".`);
@@ -321,7 +338,7 @@ const App: React.FC = () => {
     try {
       const parsed = videosFromJson(await file.text());
       const before = videos.length;
-      const updatedList = await videoStorage.bulkAdd(parsed);
+      const updatedList = await videoStorage.bulkAdd(parsed.map(v => v.slug ? v : { ...v, slug: episodeSlug(v) }));
       setVideos(updatedList);
       const added = updatedList.length - before;
       alert(`JSON processed: ${added} new episode${added === 1 ? '' : 's'} added, ${parsed.length - added} already on the site (skipped).\n\nTo overwrite existing episodes, use "Restore from Backup".`);
@@ -345,7 +362,9 @@ const App: React.FC = () => {
       // Match on id first; fall back to the YouTube video so we overwrite instead of duplicating
       const toWrite = backup.map(b => {
         const existing = byId.get(b.id) || byYoutube.get(b.youtubeId);
-        return existing ? { ...b, id: existing.id } : b;
+        if (!existing) return b.slug ? b : { ...b, slug: episodeSlug(b) };
+        // Older backups have no slug: keep the episode's current address
+        return { ...b, id: existing.id, slug: b.slug || existing.slug || episodeSlug(existing) };
       });
       const overwriteCount = toWrite.filter(v => byId.has(v.id)).length;
       const addCount = toWrite.length - overwriteCount;
@@ -376,6 +395,10 @@ const App: React.FC = () => {
   };
 
   const handleVideoUpdate = async (id: string, updates: Partial<VideoEntry>) => {
+      // Never let an edit change the address: if this episode has no saved slug yet,
+      // save the one it has right now (from the title before this edit)
+      const current = videos.find(v => v.id === id);
+      if (current && !current.slug && !updates.slug) updates = { ...updates, slug: episodeSlug(current) };
       const updatedList = await videoStorage.update(id, updates);
       setVideos(updatedList); 
       if (isModalOpen) {

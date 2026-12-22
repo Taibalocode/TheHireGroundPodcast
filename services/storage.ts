@@ -76,6 +76,17 @@ export const videoStorage = {
     return await videoStorage.getAll();
   },
 
+  // 5b. Save frozen URL slugs for episodes that don't have one yet (one write per episode,
+  // then a single reload). Used once per admin login; already-saved slugs are never touched.
+  saveSlugs: async (slugs: { id: string; slug: string }[]): Promise<{ saved: number; failed: number; videos: VideoEntry[] }> => {
+    let saved = 0, failed = 0;
+    for (const { id, slug } of slugs) {
+      try { await restUpdate(COLLECTION_NAME, id, { slug }); saved++; }
+      catch (error) { console.error('Saving slug failed for', id, error); failed++; }
+    }
+    return { saved, failed, videos: await videoStorage.getAll() };
+  },
+
   // 6. Delete a video — REST API write
   delete: async (id: string): Promise<VideoEntry[]> => {
     await restDelete(COLLECTION_NAME, id);

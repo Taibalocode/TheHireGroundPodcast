@@ -140,9 +140,11 @@ const SITEMAP_CACHE_MS = 60 * 60_000;
 let sitemapCache = { at: 0, xml: '' };
 
 // Must match episodePath() in utils/episodes.ts
-const slugify = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+const slugify = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '');
-const episodePath = (v) => `/episodes/${slugify(v.title || '') || 'episode'}-${v.id.slice(0, 8)}`;
+// Saved slug wins, so retitled episodes keep their address (same as utils/episodes.ts)
+const episodeSlug = (v) => slugify(v.slug || '') || slugify(v.title || '') || 'episode';
+const episodePath = (v) => `/episodes/${episodeSlug(v)}-${v.id.slice(0, 8)}`;
 
 const xmlEscape = (s) => String(s ?? '').replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]))
   // strip characters that are invalid in XML
@@ -169,6 +171,7 @@ const fetchAllVideos = async () => {
       videos.push({
         id: doc.name.split('/').pop(),
         title: str('title'),
+        slug: str('slug'),
         headline: str('headline'),
         fullDescription: str('fullDescription'),
         transcript: str('transcript'),

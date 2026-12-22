@@ -5,7 +5,7 @@ import { VideoEntry } from '../types';
 
 // CSV column order. Keep in sync with COLUMN_ALIASES below.
 const CSV_COLUMNS = [
-  'ID', 'YouTubeID', 'Title', 'Headline', 'FullDescription', 'Description', 'GuestName',
+  'ID', 'YouTubeID', 'Title', 'Slug', 'Headline', 'FullDescription', 'Description', 'GuestName',
   'GuestProfiles', 'TargetAudience', 'Topics', 'Transcript', 'PublishedDate', 'CreatedAt',
   'IsShort', 'SpotifyUrl',
 ] as const;
@@ -20,7 +20,7 @@ const csvCell = (value: unknown) => {
 
 export const videosToCsv = (videos: VideoEntry[]): string => {
   const rows = videos.map(v => [
-    v.id, v.youtubeId, v.title, v.headline, v.fullDescription, v.description, v.guestName,
+    v.id, v.youtubeId, v.title, v.slug, v.headline, v.fullDescription, v.description, v.guestName,
     (v.guestProfiles || []).join(LIST_SEPARATOR),
     (v.targetAudience || []).join(LIST_SEPARATOR),
     (v.topics || []).join(LIST_SEPARATOR),
@@ -59,6 +59,7 @@ const COLUMN_ALIASES: Record<string, string[]> = {
   id: ['id'],
   youtubeId: ['youtubeid', 'youtube', 'videoid'],
   title: ['title'],
+  slug: ['slug'],
   headline: ['headline'],
   fullDescription: ['fulldescription'],
   description: ['description'],
@@ -129,6 +130,8 @@ export const normalizeVideo = (item: any): VideoEntry | null => {
     isShort: isShortRaw === 'Y' ? 'Y' : 'N',
   };
   // Optional fields: only set when the backup has them, so a restore matches the original exactly
+  const slug = pickPresent(item, 'slug', 'Slug');
+  if (slug !== undefined && String(slug).trim()) video.slug = String(slug).trim();
   const description = pickPresent(item, 'description', 'Description');
   const transcript = pickPresent(item, 'transcript', 'Transcript');
   const publishedAt = pickPresent(item, 'publishedAt', 'PublishedAt', 'PublishedDate');

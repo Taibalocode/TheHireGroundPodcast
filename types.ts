@@ -3,6 +3,8 @@ export interface VideoEntry {
   id: string;
   youtubeId: string;
   title: string;
+  // Frozen URL slug: set once, so retitling never changes the episode's web address
+  slug?: string;
   headline: string;
   description?: string;
   fullDescription?: string;
